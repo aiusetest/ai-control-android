@@ -30,7 +30,7 @@ import com.example.aicontrol.agent.StopReason
 import com.example.aicontrol.capture.CaptureCoordinator
 import com.example.aicontrol.core.Logger
 import com.example.aicontrol.data.AppGraph
-import com.example.aicontrol.data.Settings
+import com.example.aicontrol.data.Settings as AppSettings
 import com.example.aicontrol.ui.MainActivity
 import com.example.aicontrol.ui.theme.TextMode
 
@@ -232,9 +232,11 @@ class OverlayService : Service(), AgentListener {
         tvGoalHint = view.findViewById(R.id.tvGoalHint)
         panel = view.findViewById(R.id.panelExpanded)
         panelAsk = view.findViewById(R.id.panelAsk)
-        etGoal = view.findViewById(R.id.etGoal)?.apply {
+        etGoal = view.findViewById<EditText>(R.id.etGoal)?.apply {
             // 主界面输入过的指令在这里回填，两边共享同一目标。
-            if (text.isNullOrBlank() && AppGraph.lastGoal.isNotBlank()) setText(AppGraph.lastGoal)
+            if (this.text.isNullOrBlank() && AppGraph.lastGoal.isNotBlank()) {
+                setText(AppGraph.lastGoal)
+            }
         }
         btnStart = view.findViewById<Button>(R.id.btnStart)?.apply {
             setOnClickListener { startTask() }
@@ -266,7 +268,8 @@ class OverlayService : Service(), AgentListener {
      * 深色悬浮窗默认用白色文字；自定义模式用用户指定的主色。
      */
     private fun applyColors() {
-        val settings: Settings = runCatching { AppGraph.settings() }.getOrDefault(Settings())
+        // 注意：本文件还 import 了 android.provider.Settings（悬浮窗权限），必须用别名区分。
+        val settings: AppSettings = runCatching { AppGraph.settings() }.getOrDefault(AppSettings())
         val primary = if (TextMode.parse(settings.textMode) == TextMode.CUSTOM) {
             settings.customTextColor.toInt()
         } else {
