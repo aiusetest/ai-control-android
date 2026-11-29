@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -156,7 +157,7 @@ class A11yService : AccessibilityService() {
             var done = false
             val latch = java.util.concurrent.CountDownLatch(1)
             val handler = Handler(Looper.getMainLooper())
-            val cb = object : GestureDescription.GestureResultCallback() {
+            val cb = object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(description: GestureDescription?) { done = true; latch.countDown() }
                 override fun onCancelled(description: GestureDescription?) { done = false; latch.countDown() }
             }
@@ -210,14 +211,18 @@ class A11yService : AccessibilityService() {
         fun tapNode(node: AccessibilityNodeInfo, delayMs: Long): Boolean {
             val ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             if (!ok && node.isClickable.not()) {
-                return tapAt(node.bounds.centerX(), node.bounds.centerY(), delayMs)
+                val r = Rect().apply { node.getBoundsInScreen(this) }
+                return tapAt(r.centerX(), r.centerY(), delayMs)
             }
             return ok
         }
 
         fun longPressNode(node: AccessibilityNodeInfo, delayMs: Long): Boolean {
             val ok = node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
-            if (!ok) return longPressAt(node.bounds.centerX(), node.bounds.centerY(), 650L, delayMs)
+            if (!ok) {
+                val r = Rect().apply { node.getBoundsInScreen(this) }
+                return longPressAt(r.centerX(), r.centerY(), 650L, delayMs)
+            }
             return ok
         }
 

@@ -7,7 +7,7 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
                 MainScreen(
                     settings = s,
                     status = status,
-                    a11yOn = A11yService.isConnected(),
+                    a11yOn = A11yService.isConnected,
                     captureNeeded = CaptureCoordinator.needsConsent && !CaptureCoordinator.hasSource(),
                     overlayAllowed = OverlayService.canDraw(this),
                     onSettings = {
@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAccessibilitySettings() {
-        runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     }
 
     private fun requestOverlayPermission() {
@@ -221,10 +221,10 @@ private fun MainScreen(
                 onSettings(settings.copy(imageMaxSide = it.roundToInt()))
             }
             AdvSlider("截图最小间隔（ms）", settings.minIntervalMs.toFloat(), 0f, 1000f, 50f) {
-                onSettings(settings.copy(minIntervalMs = it.roundToInt()))
+                onSettings(settings.copy(minIntervalMs = it.roundToInt().toLong()))
             }
             AdvSlider("动作后停顿（ms）", settings.gestureDelayMs.toFloat(), 0f, 1500f, 50f) {
-                onSettings(settings.copy(gestureDelayMs = it.roundToInt()))
+                onSettings(settings.copy(gestureDelayMs = it.roundToInt().toLong()))
             }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Switch(

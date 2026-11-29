@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.media.Image
 import android.util.Base64
 import com.example.aicontrol.core.Logger
+import kotlin.math.max
 import java.io.ByteArrayOutputStream
 
 /** 一帧截图的结果。 */
@@ -41,20 +42,22 @@ object CaptureErrorCodes {
 object ImageUtils {
     private const val TAG = "img"
 
-    fun Image.toBitmap(): Bitmap? {
-        val plane = planes[0]
+    /** ImageReader 的 Image → Bitmap；处理 rowStride 补齐（否则图像斜切）。 */
+    fun imageToBitmap(image: Image): Bitmap? {
+        val plane = image.planes[0]
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
-        val rowPadding = rowStride - pixelStride * width
-        val paddedWidth = width + rowPadding / pixelStride
+        val rowPadding = rowStride - pixelStride * image.width
+        val paddedWidth = image.width + rowPadding / pixelStride
         if (paddedWidth <= 0) return null
         val padded = runCatching {
-            Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888).also {
+            Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888).also {
                 it.copyPixelsFromBuffer(plane.buffer)
             }
         }.getOrNull() ?: return null
-        if (paddedWidth == width) return padded
-        val cropped = runCatching { Bitmap.createBitmap(padded, 0, 0, width, height) }.getOrNull() ?: return padded
+        if (paddedWidth == image.width) return padded
+        val cropped = runCatching { Bitmap.createBitmap(padded, 0, 0, image.width, image.height) }.getOrNull()
+            ?: return padded
         runCatching { padded.recycle() }
         return cropped
     }
@@ -72,7 +75,7 @@ object ImageUtils {
         val ratio = maxSide.toDouble() / long.toDouble()
         val nw = (w * ratio).toInt().coerceAtLeast(1)
         val nh = (h * ratio).toInt().coerceAtLeast(1)
-        Logger.d(TAG, "downscale ${w}x$h -> $nwx$nh")
+        Logger.d(TAG, "downscale ${w}x$h -> ${nw}x${nh}")
         return Bitmap.createScaledBitmap(src, nw, nh, true)
     }
 

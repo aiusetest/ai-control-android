@@ -101,7 +101,10 @@ class AgentEngine(
                 if (exceed != null) {
                     stopReason = exceed; summary = describe(exceed); break
                 }
-                stopRequested?.let { stopReason = it; summary = "用户停止"; break }
+                val requested = stopRequested
+                if (requested != null) {
+                    stopReason = requested; summary = "用户停止"; break
+                }
                 if (captureRevoked) { stopReason = StopReason.ERROR; summary = "截图授权被撤销"; break }
 
                 // 2. Observe
@@ -131,8 +134,9 @@ class AgentEngine(
                 if (isSensitive(obs)) {
                     setState(RunState.WAITING_USER, budget.steps, "疑似高危操作，等待确认")
                     val resumed = awaitUser(consentAwaitMs)
-                    if (stopRequested != null) {
-                        stopReason = stopRequested; summary = "用户停止"; break
+                    val req = stopRequested
+                    if (req != null) {
+                        stopReason = req; summary = "用户停止"; break
                     }
                     if (!resumed) {
                         stopReason = StopReason.ERROR; summary = "人工确认超时"; break
@@ -192,8 +196,9 @@ class AgentEngine(
                 if (action is ActionEnvelope.AskUser) {
                     setState(RunState.WAITING_USER, budget.steps, action.question)
                     val resumed = awaitUser(userAwaitMs)
-                    if (stopRequested != null) {
-                        stopReason = stopRequested; summary = "用户停止"; break
+                    val req2 = stopRequested
+                    if (req2 != null) {
+                        stopReason = req2; summary = "用户停止"; break
                     }
                     if (!resumed) {
                         stopReason = StopReason.COMPLETED; summary = "等待用户输入超时，已收尾"; break

@@ -28,7 +28,6 @@ class CaptureHub(
     /** 当前图像空间/设备空间 比例，等于 图片宽 / 设备宽。 */
     @Volatile
     var scale: Double = 1.0
-        private set
 
     @Volatile
     var deviceWidth: Int = 0
@@ -89,7 +88,9 @@ class CaptureHub(
             safeRebuildIfStale(outcome.staleMs, now)
             return CaptureOutcome.Success(soft, outcome.capturedAtMs, outcome.staleMs)
         }
-        if (outcome.code == CaptureErrorCodes.ERR_NOT_READY && CaptureCoordinator.needsConsent) {
+        if (outcome is CaptureOutcome.Failed && outcome.code == CaptureErrorCodes.ERR_NOT_READY &&
+            CaptureCoordinator.needsConsent
+        ) {
             return CaptureOutcome.Failed(CaptureErrorCodes.ERR_NOT_READY, "等待系统录屏授权")
         }
         return outcome

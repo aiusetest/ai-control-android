@@ -24,6 +24,12 @@ class Trace(
         runCatching { dir.mkdirs() }
     }
 
+    /** Map 版本：AgentEngine 里以 mapOf(...) 记录，转 JSONObject。 */
+    @Synchronized
+    fun log(kind: String, payload: Map<String, Any?>) {
+        log(kind, JSONObject(payload))
+    }
+
     @Synchronized
     fun log(kind: String, payload: JSONObject) {
         val line = JSONObject().apply {

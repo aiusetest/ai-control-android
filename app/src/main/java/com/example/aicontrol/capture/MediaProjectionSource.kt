@@ -70,7 +70,7 @@ class MediaProjectionSource(
             r.setOnImageAvailableListener({ readerArg ->
                 val image = runCatching { readerArg.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
                 runCatching {
-                    val bmp = image.toBitmap()
+                    val bmp = ImageUtils.imageToBitmap(image)
                     if (bmp != null) latest.set(bmp to SystemClock.uptimeMillis())
                 }.onFailure { Logger.w(TAG, "frame convert failed: ${it.message}") }
                 runCatching { image.close() }

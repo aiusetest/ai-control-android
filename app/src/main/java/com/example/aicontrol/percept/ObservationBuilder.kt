@@ -9,6 +9,7 @@ import com.example.aicontrol.capture.CaptureHub
 import com.example.aicontrol.capture.CaptureOutcome
 import com.example.aicontrol.capture.ImageUtils
 import com.example.aicontrol.core.Logger
+import kotlinx.coroutines.runBlocking
 import com.example.aicontrol.data.Settings
 
 /** 一次观察的产出。 */
@@ -35,6 +36,9 @@ object ObsErrorCodes {
  * 观察构建器：节点树（A11y） + 截图（CaptureHub） + OCR（可选）→ [Observation]。
  * 所有送模型的坐标一律图像空间，见 docs/02-核心实现.md §5.6 坐标空间铁律。
  */
+
+private const val TAG = "obs"
+
 class ObservationBuilder(
     private val hub: CaptureHub,
     private val ocr: () -> OcrRecognizer?,
@@ -86,7 +90,10 @@ class ObservationBuilder(
         hub.imageHeight = scaled.height
 
         val elements = mapElements(walk.elements, scale)
-        val ocrLines = if (s.clientSideOcr) mapOcr(ocr()?.recognize(scaled), scale) else emptyList()
+        val ocrLines = if (s.clientSideOcr) {
+            val recognizer = ocr()
+            if (recognizer == null) emptyList() else runBlocking { mapOcr(recognizer.recognize(scaled), scale) }
+        } else emptyList()
         val merged = mergeOcrIntoElements(elements, ocrLines)
 
         val b64 = ImageUtils.encodeJpegBase64(scaled, 80)
@@ -204,9 +211,5 @@ class ObservationBuilder(
             ocr = emptyList()
         ),
         images = emptyList()
-    }
-
-    companion object {
-        private const val TAG = "obs"
-    }
+    )
 }

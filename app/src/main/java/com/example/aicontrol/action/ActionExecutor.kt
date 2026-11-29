@@ -45,7 +45,7 @@ class ActionExecutor(
         if (envelope is ActionEnvelope.Unknown) {
             return ExecResult.err(ExecResult.UNKNOWN_TYPE, "未知动作类型: ${envelope.raw.take(120)}")
         }
-        if (!A11yService.isConnected()) {
+        if (!A11yService.isConnected) {
             return ExecResult.err(ExecResult.NOT_CONNECTED, "无障碍服务未连接")
         }
         val result = when (envelope) {

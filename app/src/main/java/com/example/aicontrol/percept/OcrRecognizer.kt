@@ -3,10 +3,9 @@ package com.example.aicontrol.percept
 import android.graphics.Bitmap
 import com.example.aicontrol.core.Logger
 import com.google.mlkit.vision.text.InputImage
-import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -18,7 +17,6 @@ class OcrRecognizer {
 
     private val chineseRecognizer =
         TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-    private val latinRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     @Volatile
     var lastError: String? = null
@@ -34,16 +32,11 @@ class OcrRecognizer {
         return try {
             val text: Text = suspendCoroutine { cont ->
                 chineseRecognizer.process(image)
-                    .addOnSuccessListener { cont.resume(it) }
+                    .addOnSuccessListener { result -> cont.resume(result) }
                     .addOnFailureListener { err ->
-                        Logger.w(TAG, "中文识别失败，回退拉丁模型: ${err.message}")
-                        latinRecognizer.process(image)
-                            .addOnSuccessListener { cont.resume(it) }
-                            .addOnFailureListener { e2 ->
-                                lastError = e2.message ?: e2.javaClass.simpleName
-                                Logger.e(TAG, "拉丁模型也失败: $lastError")
-                                cont.resume(Text(""))
-                            }
+                        lastError = err.message ?: err.javaClass.simpleName
+                        Logger.w(TAG, "中文识别失败: $lastError")
+                        cont.resume(Text(""))
                     }
             }
             val out = ArrayList<RawOcrLine>()
@@ -63,14 +56,18 @@ class OcrRecognizer {
         }
     }
 
-    /** 中文模型未下载完成（bundled 不涉及）时先预热可减少首帧延迟。 */
+    /** 预热模型（bundled 首次 process 会做初始化，预热可减少首帧延迟）。 */
     fun warmUp(onDone: (Boolean) -> Unit = {}) {
-        runCatching { chineseRecognizer }.onFailure { onDone(false) }
+        runCatching { chineseRecognizer }
         onDone(true)
     }
 
     fun release() {
-        listOf(chineseRecognizer, latinRecognizer).forEach { runCatching { it.close() } }
+        runCatching { chineseRecognizer.close() }
+    }
+
+    companion object {
+        private const val TAG = "ocr"
     }
 
     /** 识别结果里的原始行（像素坐标，未缩放）。 */
@@ -81,8 +78,4 @@ class OcrRecognizer {
         val right: Int,
         val bottom: Int
     )
-
-    companion object {
-        private const val TAG = "ocr"
-    }
 }

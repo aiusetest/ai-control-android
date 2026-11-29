@@ -297,7 +297,7 @@ class OverlayService : Service(), AgentListener {
 
     private fun startTask() {
         val goal = etGoal?.text?.toString()?.trim().orEmpty()
-        if (!A11yService.isConnected()) {
+        if (!A11yService.isConnected) {
             updateUi(RunState.IDLE, 0, "请先在系统设置开启无障碍")
             return
         }
@@ -310,6 +310,11 @@ class OverlayService : Service(), AgentListener {
     }
 
     // ---------- AgentListener ----------
+
+    /** 内部快捷更新入口（状态栏文案 + 日志）。 */
+    private fun updateUi(state: RunState, step: Int, detail: String) {
+        onState(state, step, detail)
+    }
 
     override fun onState(state: RunState, step: Int, detail: String) {
         lastState = state

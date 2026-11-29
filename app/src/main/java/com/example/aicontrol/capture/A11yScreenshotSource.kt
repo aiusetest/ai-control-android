@@ -60,7 +60,7 @@ class A11yScreenshotSource(private val minIntervalMs: Long) : ScreenSource {
                 latch.countDown()
             }
         }
-        svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, cb)
+        svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Handler(Looper.getMainLooper()), cb)
         if (!latch.await(SHOT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
             return CaptureOutcome.Failed(CaptureErrorCodes.ERR_NO_FRAME, "takeScreenshot timeout")
         }
@@ -77,8 +77,19 @@ class A11yScreenshotSource(private val minIntervalMs: Long) : ScreenSource {
     companion object {
         private const val TAG = "cap-a11y"
         private const val SHOT_TIMEOUT_MS = 2500L
-        private val mainExecutor = Handler(Looper.getMainLooper())::sendMessage.let { handler ->
-            java.util.concurrent.Executor { cmd -> Handler(Looper.getMainLooper()).post(cmd) }
+
+        /** 单例：节流状态（lastShotAt）必须在多次 capture 之间保持。 */
+        @Volatile
+        private var cached: A11yScreenshotSource? = null
+
+        fun single(minIntervalMs: Long = 350L): A11yScreenshotSource {
+            var c = cached
+            if (c == null) {
+                synchronized(this) {
+                    c = cached ?: A11yScreenshotSource(minIntervalMs).also { cached = it }
+                }
+            }
+            return requireNotNull(c)
         }
     }
 }
