@@ -2,10 +2,11 @@ package com.example.aicontrol.percept
 
 import android.graphics.Bitmap
 import com.example.aicontrol.core.Logger
-import com.google.mlkit.vision.text.InputImage
-import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -29,31 +30,29 @@ class OcrRecognizer {
             return emptyList()
         }
         val image = InputImage.fromBitmap(bitmap, 0)
-        return try {
-            val text: Text = suspendCoroutine { cont ->
+        val text: Text = try {
+            suspendCoroutine { cont ->
                 chineseRecognizer.process(image)
                     .addOnSuccessListener { result -> cont.resume(result) }
-                    .addOnFailureListener { err ->
-                        lastError = err.message ?: err.javaClass.simpleName
-                        Logger.w(TAG, "中文识别失败: $lastError")
-                        cont.resume(Text(""))
-                    }
+                    .addOnFailureListener { err -> cont.resumeWithException(err) }
             }
-            val out = ArrayList<RawOcrLine>()
-            for (block in text.textBlocks) {
-                for (line in block.lines) {
-                    val b = line.boundingBox ?: continue
-                    if (line.text.isBlank()) continue
-                    out.add(RawOcrLine(line.text, b.left, b.top, b.right, b.bottom))
-                }
-            }
-            Logger.d(TAG, "识别到 ${out.size} 行（图像 ${bitmap.width}x${bitmap.height}）")
-            out
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             lastError = e.message ?: e.javaClass.simpleName
-            Logger.e(TAG, "识别异常: $lastError")
-            emptyList()
+            Logger.w(TAG, "中文识别失败: $lastError")
+            return emptyList()
         }
+        val out = ArrayList<RawOcrLine>()
+        for (block in text.textBlocks) {
+            for (line in block.lines) {
+                val b = line.boundingBox ?: continue
+                if (line.text.isBlank()) continue
+                out.add(RawOcrLine(line.text, b.left, b.top, b.right, b.bottom))
+            }
+        }
+        Logger.d(TAG, "识别到 ${out.size} 行（图像 ${bitmap.width}x${bitmap.height}）")
+        return out
     }
 
     /** 预热模型（bundled 首次 process 会做初始化，预热可减少首帧延迟）。 */
@@ -66,10 +65,6 @@ class OcrRecognizer {
         runCatching { chineseRecognizer.close() }
     }
 
-    companion object {
-        private const val TAG = "ocr"
-    }
-
     /** 识别结果里的原始行（像素坐标，未缩放）。 */
     data class RawOcrLine(
         val text: String,
@@ -78,4 +73,8 @@ class OcrRecognizer {
         val right: Int,
         val bottom: Int
     )
+
+    companion object {
+        private const val TAG = "ocr"
+    }
 }

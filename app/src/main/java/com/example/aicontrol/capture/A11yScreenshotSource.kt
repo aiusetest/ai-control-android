@@ -4,8 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.hardware.HardwareBuffer
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import com.example.aicontrol.core.Logger
 import java.util.concurrent.CountDownLatch
@@ -60,7 +58,7 @@ class A11yScreenshotSource(private val minIntervalMs: Long) : ScreenSource {
                 latch.countDown()
             }
         }
-        svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Handler(Looper.getMainLooper()), cb)
+        svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, cb)
         if (!latch.await(SHOT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
             return CaptureOutcome.Failed(CaptureErrorCodes.ERR_NO_FRAME, "takeScreenshot timeout")
         }
