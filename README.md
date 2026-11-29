@@ -2,7 +2,7 @@
 
 一个**用你自己的模型 API 驱动 Android 手机界面**的参考实现方案：AI 读取屏幕（控件文本 + 截图 + OCR），自主决策，通过无障碍服务执行点击/输入/滑动，全程可被悬浮窗一键中断。
 
-本仓库当前是**方案文档集**（设计 + 协议 + 实现骨架 + 路线图），尚未包含可编译工程。文档按"让下一个 AI 或工程师无需追问即可继续编码"的标准编写。
+本仓库包含两样东西：**① 一组方案文档**（设计 + 协议 + 路线图，按"让下一个 AI 或工程师无需追问即可继续编码"的标准编写）；**② 一套可编译的参考实现**（Kotlin 工程，GitHub Actions 产出 debug APK）。文档仍是权威口径，代码是文档的落地；两者冲突时以文档为准并改代码。
 
 ---
 
@@ -11,13 +11,16 @@
 | 项 | 取值 |
 |---|---|
 | 支持系统 | **Android 10（API 29）～ Android 14/15（targetSdk 35）** |
-| 语言/栈 | Kotlin 1.9 + Jetpack Compose + Coroutines/Flow，AGP 8.x，JDK 17，单 `app` 模块 |
+| 语言/栈 | Kotlin 2.0 + Jetpack Compose + Coroutines，AGP 8.7.3，JDK 17，单 `app` 模块（包名 `com.example.aicontrol`） |
 | 读屏 | AccessibilityService 节点树（文本）+ 截图（图像）+ ML Kit OCR（图上的字）三源融合 |
 | 截图 | **Android 11+**：`AccessibilityService.takeScreenshot`（免授权）<br>**Android 10**：`MediaProjection`（需一次系统录屏授权） |
 | 执行 | `dispatchGesture` / `ACTION_CLICK` / `ACTION_SET_TEXT`，15 种动作，优先语义、坐标兜底 |
 | 中断 | 前台悬浮窗按钮 + 通知栏"停止" + 音量键三连击（三通道任一立即 `CANCELLED`） |
 | 模型 | OpenAI 兼容 `/v1/chat/completions`（DeepSeek/通义/Kimi/OpenAI/自建网关均可），支持 tools 与 JSON 两种模式 |
 | 坐标 | 全链路统一"图像空间"，客户端 `÷scale` 还原设备坐标（**铁律，见 02 §5.6**） |
+| 代码状态 | 可编译、单测通过（59 个 JVM 用例）、debug APK 已出包（minSdk 29） |
+
+**可直接下载的 APK**：[Releases · v0.1.0](https://github.com/aiusetest/ai-control-android/releases/latest) 下的 `ai-control-v0.1.0-debug.apk`（debug 签名，74 MB，含 ML Kit 中文模型；安装时允许"未知来源"）。
 
 ---
 
@@ -32,21 +35,36 @@
 
 推荐阅读顺序：**README → 01 → 03（§2 观测 + §3 动作）→ 02 → 04**。
 
+### 代码地图（`app/src/main/java/com/example/aicontrol/`）
+
+| 包 | 文件 | 职责 |
+|---|---|---|
+| `core` | `Logger` / `JsonLite` / `Trace` / `SettingsStore` | 日志、零依赖 JSON、JSONL 回放、加密配置 |
+| `a11y` | `A11yService` + `Models` | 无障碍服务、节点树遍历、手势/语义动作、音量键急停 |
+| `capture` | `ScreenSource` / `A11yScreenshotSource` / `MediaProjectionSource` / `ScreenCaptureService` / `CaptureHub` | 双截图源、授权时序、节流、FLAG_SECURE 探测、坐标空间 |
+| `percept` | `ObservationBuilder` / `ObservationTypes` / `ObservationText` / `OcrRecognizer` | 节点树+截图+OCR 融合成 Observation，转模型文本 |
+| `llm` | `ModelClient` / `ProtocolParser` / `PromptBuilder` / `LlmTypes` | OpenAI 兼容网关、三层解析、系统提示词、计费 |
+| `action` | `ActionExecutor` / `ActionEnvelope` | 15 种动作执行、错误码、坐标还原 |
+| `agent` | `AgentEngine` / `AgentModels` | 主循环状态机、预算、LoopGuard、急停 |
+| `overlay` | `OverlayService` | 悬浮窗（胶囊+日志+开始/暂停/停止）、前台通知 |
+| `ui` | `MainActivity` | 设置、权限引导、启动入口 |
+| `data` | `AppGraph` | 进程内单例依赖装配 |
+
 ---
 
 ## 3. 当前状态
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| D | 方案文档（01–04 + README） | ✅ 已完成（2026-11-29） |
-| M0 | 工程骨架、Gradle、Manifest、设置页雏形 | ⬜ 未开始 |
-| M1 | 无障碍服务接入、权限引导、悬浮窗 | ⬜ 未开始 |
-| M2 | 读屏（双截图源 + 节点树 + OCR 融合） | ⬜ 未开始 |
-| M3 | 动作执行器 + 模型网关 + 主循环闭环 | ⬜ 未开始 |
-| M4 | 观测/思考/动作日志面板、Trace、错误处理 | ⬜ 未开始 |
+| D | 方案文档（01–04 + README） | ✅ 已完成 |
+| M0 | 工程骨架、Gradle、Manifest、设置页 | ✅ 已完成 |
+| M1 | 无障碍服务接入、权限引导、悬浮窗 | ✅ 已完成 |
+| M2 | 读屏（双截图源 + 节点树 + OCR 融合） | ✅ 已完成 |
+| M3 | 动作执行器 + 模型网关 + 主循环闭环 | ✅ 已完成（代码就绪，**真机联调未做**） |
+| M4 | 日志面板、Trace、错误处理 | 🟡 部分（Trace 与日志已就绪，面板是悬浮窗文本日志） |
 | M5 | 安全策略、黑名单、回归集、多机型验收 | ⬜ 未开始 |
 
-> 下一步做什么：打开 04 §2 的 backlog，从 **T01（Gradle 骨架）** 开始；每完成一项把 04 的 checkbox 打勾，并在 04 §9 变更记录追加一行。
+> **代码已完成到"能装上的 APK"，但尚未在真机上跑通闭环。**下一步：见 04 §2 的 M5 与 T31–T38（真机联调清单），四项必须实测——① Android 10 录屏授权与旋转；② 节点树/截图坐标一致性；③ 三种模型响应模式；④ 急停三通道。
 
 ---
 
@@ -122,8 +140,24 @@ flowchart LR
 
 ---
 
-## 9. 链接
+## 9. 本地构建 / CI 构建
+
+**本地**（需要 JDK 17 + Android SDK 35）：
+
+```bash
+./gradlew :app:testDebugUnitTest   # 59 个 JVM 单测
+./gradlew :app:assembleDebug       # 产出 app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:lintDebug
+```
+
+**CI**（本仓库已配好 `.github/workflows/build-apk.yml`）：push 到 `main` 或打 `v*` tag 即自动跑单测 + 打 debug APK + 上传工件；tag 运行还会把 APK 挂到对应 Release。工作流里用 `permissions: contents: write` 与 `GITHUB_TOKEN`，**不涉及任何个人访问令牌**。
+
+**构建方式的选择**：Android SDK 的 `aapt2/d8` 是 x86-64 二进制，aarch64 容器无法本地构建，因此以 GitHub Actions（x86-64）为准；本机只做纯 JVM 逻辑单测（协议解析、预算、坐标换算、动作解析）。
+
+---
+
+## 10. 链接
 
 - 文档全部为本仓库相对路径，可离线阅读。
 - 所有 Mermaid 图在 GitHub / Typora / VS Code 预览下可直接渲染。
-- 代码片段是**实现骨架**（含真实 API 调用与关键坑注释），不是可直接编译的完整工程；变量名与类名即文档契约，落地时请保持一致。
+- 代码片段是**可直接编译的参考实现**（`app/` 模块），变量名与类名即文档契约，改动时请保持一致；若文档与代码冲突，改代码前先在文档里改口径。
