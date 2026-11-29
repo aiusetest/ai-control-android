@@ -27,7 +27,18 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          cd "$ANDROID_HOME/cmdline-tools"
+          curl -sSLo tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q tools.zip -d staging
+          rm -rf latest && mv staging/cmdline-tools latest
+          rm -rf staging tools.zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "$ANDROID_HOME" >> "$GITHUB_PATH"
 
       - name: Unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
@@ -50,8 +61,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
           APK=$(ls app/build/outputs/apk/debug/*.apk | head -n1)
-          if [ -n "${APK}" ]; then
-            gh release upload "${GITHUB_REF_NAME:-${{ inputs.tag }}}" "$APK" --clobber
-            gh release view "${GITHUB_REF_NAME:-${{ inputs.tag }}}" --json url,assets
+          if [ -n "$APK" ]; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release view "$TAG" --json url,assets
           fi
