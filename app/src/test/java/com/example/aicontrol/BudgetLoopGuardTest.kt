@@ -73,4 +73,17 @@ class BudgetLoopGuardTest {
         assertFalse(g.observe("tap:1,2", "fp-a", 40))
         assertTrue(g.observe("tap:1,2", "fp-a", 40))
     }
+
+    @Test
+    fun `loop guard does not merge different error codes`() {
+        val g = LoopGuard(limit = 3)
+        // 同一动作、同一屏幕，但每次错误码不同 → 不能判为死循环。
+        assertFalse(g.observe("tap:1,2", "fp-a", 12))
+        assertFalse(g.observe("tap:1,2", "fp-a", 25))
+        assertFalse(g.observe("tap:1,2", "fp-a", 30))
+        // 连续三次同一错误码才算。
+        assertFalse(g.observe("tap:1,2", "fp-a", 12))
+        assertFalse(g.observe("tap:1,2", "fp-a", 12))
+        assertTrue(g.observe("tap:1,2", "fp-a", 12))
+    }
 }

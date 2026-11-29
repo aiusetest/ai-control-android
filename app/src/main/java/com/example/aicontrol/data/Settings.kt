@@ -19,7 +19,11 @@ data class Settings(
     val minIntervalMs: Long = 350L,
     val imageMaxSide: Int = 1200,
     val clientSideOcr: Boolean = false,
-    val blacklistPkgs: Set<String> = DEFAULT_BLACKLIST
+    val blacklistPkgs: Set<String> = DEFAULT_BLACKLIST,
+    /** 界面文字配色：system / light / dark / custom。见 ui/theme/Color.kt 的 TextMode。 */
+    val textMode: String = "system",
+    /** 自定义主文字色（ARGB 整数），仅 textMode=custom 时生效。 */
+    val customTextColor: Long = 0xFF1A1C1EL
 ) {
     companion object {
         /** 默认黑名单：金融、支付等高危应用必须人工确认。见 docs/03 §5 安全规则。 */
@@ -82,14 +86,16 @@ class SettingsStore(private val context: Context) {
             clientSideOcr = prefs.getBoolean(KEY_CLIENT_OCR, false),
             blacklistPkgs = Settings.parseBlacklist(
                 prefs.getString(KEY_BLACKLIST, Settings.DEFAULT_BLACKLIST.joinToString(",")) ?: ""
-            ).ifEmpty { Settings.DEFAULT_BLACKLIST }
+            ).ifEmpty { Settings.DEFAULT_BLACKLIST },
+            textMode = prefs.getString(KEY_TEXT_MODE, "system") ?: "system",
+            customTextColor = prefs.getLong(KEY_TEXT_COLOR, 0xFF1A1C1EL)
         )
     }
 
     fun save(s: Settings) {
         prefs.edit()
-            .putString(KEY_BASE_URL, s.baseUrl.trim())
-            .putString(KEY_MODEL, s.model.trim())
+            .putString(KEY_BASE_URL, s.baseUrl)
+            .putString(KEY_MODEL, s.model)
             .putBoolean(KEY_USE_TOOLS, s.useTools)
             .putFloat(KEY_TEMPERATURE, s.temperature.toFloat())
             .putInt(KEY_MAX_STEPS, s.maxSteps)
@@ -100,17 +106,17 @@ class SettingsStore(private val context: Context) {
             .putInt(KEY_IMAGE_MAX_SIDE, s.imageMaxSide)
             .putBoolean(KEY_CLIENT_OCR, s.clientSideOcr)
             .putString(KEY_BLACKLIST, s.blacklistPkgs.joinToString(","))
+            .putString(KEY_TEXT_MODE, s.textMode)
+            .putLong(KEY_TEXT_COLOR, s.customTextColor)
             .apply()
-        securePrefs?.edit()?.putString(KEY_API_KEY, s.apiKey.trim())?.apply()
+        securePrefs?.edit()?.putString(KEY_API_KEY, s.apiKey)?.apply()
     }
 
     fun hasApiKey(): Boolean = apiKey.isNotBlank()
 
-    var apiKey: String
+    /** API Key 读取（写入只通过 [save]，避免调用方绕过加密存储）。 */
+    val apiKey: String
         get() = securePrefs?.getString(KEY_API_KEY, "") ?: ""
-        private set(value) {
-            securePrefs?.edit()?.putString(KEY_API_KEY, value)?.apply()
-        }
 
     companion object {
         private const val KEY_BASE_URL = "base_url"
@@ -126,5 +132,7 @@ class SettingsStore(private val context: Context) {
         private const val KEY_IMAGE_MAX_SIDE = "image_max_side"
         private const val KEY_CLIENT_OCR = "client_ocr"
         private const val KEY_BLACKLIST = "blacklist"
+        private const val KEY_TEXT_MODE = "text_mode"
+        private const val KEY_TEXT_COLOR = "text_color"
     }
 }

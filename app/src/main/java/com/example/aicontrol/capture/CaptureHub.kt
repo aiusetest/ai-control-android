@@ -62,9 +62,9 @@ class CaptureHub(
     fun capture(): CaptureOutcome {
         val src = source()
         if (src == null) {
+            // 两种原因共用 ERR_NOT_READY：detail 文案区分「等授权」与「源未就绪」。
             return CaptureOutcome.Failed(
-                if (CaptureCoordinator.needsConsent) CaptureErrorCodes.ERR_NOT_READY
-                else CaptureErrorCodes.ERR_NOT_READY,
+                CaptureErrorCodes.ERR_NOT_READY,
                 if (CaptureCoordinator.needsConsent) "等待系统录屏授权" else "截图源未就绪"
             )
         }

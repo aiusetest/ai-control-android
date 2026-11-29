@@ -19,6 +19,13 @@ import com.example.aicontrol.percept.ObservationText
 interface AgentListener {
     fun onState(state: RunState, step: Int, detail: String) {}
     fun onStep(step: Int, actionKey: String, ok: Boolean, detail: String) {}
+
+    /**
+     * 引擎需要人工确认时回调（高危拦截 / 模型 ask_user）。
+     * UI 应展示问题并提供「确认继续 / 放弃」两个入口，分别调用
+     * [AgentEngine.resumeFromUser] 与 [AgentEngine.requestStop]。
+     */
+    fun onAskUser(question: String) {}
     fun onStop(reason: StopReason, summary: String) {}
 }
 
@@ -57,6 +64,10 @@ class AgentEngine(
     @Volatile
     private var userResumed = false
 
+    /** 用户点「暂停」后置 true；循环在安全点停下来，直到 resume 或 stop。 */
+    @Volatile
+    private var pauseRequested = false
+
     /** 启动一次任务；结束原因同步经 [AgentListener.onStop] 回调。 */
     suspend fun run(goal: String, constraints: List<String>): StopReason {
         if (running) return StopReason.ERROR
@@ -65,6 +76,7 @@ class AgentEngine(
         stopRequested = null
         captureRevoked = false
         userResumed = false
+        pauseRequested = false
         history.clear()
         steps.clear()
         budget.reset(settings().maxSteps, settings().maxMinutes, settings().maxCostCny)
@@ -107,13 +119,31 @@ class AgentEngine(
                 }
                 if (captureRevoked) { stopReason = StopReason.ERROR; summary = "截图授权被撤销"; break }
 
+                // 1.5 暂停检查：在安全点停住，不打断正在进行的动作
+                if (pauseRequested) {
+                    setState(RunState.PAUSED, budget.steps, "已暂停，等待继续")
+                    while (pauseRequested && running && stopRequested == null) {
+                        kotlinx.coroutines.delay(200)
+                    }
+                    val stopNow = stopRequested
+                    if (stopNow != null) {
+                        stopReason = stopNow; summary = "用户停止"; break
+                    }
+                    setState(RunState.RUNNING, budget.steps, "已继续")
+                }
+
                 // 2. Observe
                 val outcome = builder.build(budget.steps + 1, goal, constraints, lastImages())
                 val obs: Observation = when (outcome) {
                     is ObservationOutcome.Ok -> outcome.observation
                     is ObservationOutcome.Degraded -> {
                         when (outcome.code) {
-                            CaptureCoordinatorCodes.NOT_READY, CaptureCoordinatorCodes.CONSENT_DENIED -> {
+                            CaptureCoordinatorCodes.NOT_READY,
+                            CaptureCoordinatorCodes.CONSENT_DENIED,
+                            CaptureCoordinatorCodes.REVOKED -> {
+                                if (outcome.code == CaptureCoordinatorCodes.REVOKED) {
+                                    stopReason = StopReason.ERROR; summary = "截图授权被撤销"; break
+                                }
                                 setState(RunState.WAITING_CAPTURE, budget.steps, outcome.reason)
                                 poll(consentAwaitMs)
                                 if (captureRevoked) { stopReason = StopReason.ERROR; summary = "截图授权被撤销"; break }
@@ -133,6 +163,7 @@ class AgentEngine(
                 // 3. 高危拦截：命中黑名单/高危词时暂停等待人工
                 if (isSensitive(obs)) {
                     setState(RunState.WAITING_USER, budget.steps, "疑似高危操作，等待确认")
+                    listener?.onAskUser("当前界面疑似涉及支付/账号等高危操作，是否继续？")
                     val resumed = awaitUser(consentAwaitMs)
                     val req = stopRequested
                     if (req != null) {
@@ -164,8 +195,12 @@ class AgentEngine(
                     settings().useTools
                 )
                 val latency = System.currentTimeMillis() - started
+                var replyOk: ModelClient.Result.Success? = null
                 val action: ActionEnvelope = when (reply) {
-                    is ModelClient.Result.Success -> reply.action
+                    is ModelClient.Result.Success -> {
+                        replyOk = reply
+                        reply.action
+                    }
                     is ModelClient.Result.Failure -> {
                         // 网络错误做一次重试，其他直接失败
                         if (reply.error is com.example.aicontrol.llm.LlmError.NoNetwork) {
@@ -176,6 +211,7 @@ class AgentEngine(
                                 settings().useTools
                             )
                             if (retry is ModelClient.Result.Success) {
+                                replyOk = retry
                                 retry.action
                             } else {
                                 stopReason = StopReason.ERROR
@@ -192,9 +228,22 @@ class AgentEngine(
                     }
                 }
 
+                // 4.5 计入本次调用的花费（跨步累计，预算才能生效）
+                val cost = replyOk?.let {
+                    com.example.aicontrol.llm.PriceRate.DEEPSEEK_CHAT.costCny(it.usage)
+                } ?: 0.0
+                if (cost > 0.0) {
+                    budget.onCost(cost)
+                    trace.log(
+                        "cost",
+                        mapOf("step" to budget.steps + 1, "cny" to cost, "total_cny" to budget.costCny)
+                    )
+                }
+
                 // 5. 模型侧的 ask_user / finish
                 if (action is ActionEnvelope.AskUser) {
                     setState(RunState.WAITING_USER, budget.steps, action.question)
+                    listener?.onAskUser(action.question)
                     val resumed = awaitUser(userAwaitMs)
                     val req2 = stopRequested
                     if (req2 != null) {
@@ -257,8 +306,20 @@ class AgentEngine(
 
     /** 外部（悬浮窗/通知栏/音量键）停止请求。 */
     fun requestStop(reason: StopReason = StopReason.USER_STOP) {
+        pauseRequested = false
         stopRequested = reason
         userResumed = true // 唤醒可能正在等待的循环
+    }
+
+    /** 用户点「暂停」：在下一个安全点停下，不终止任务。 */
+    fun requestPause() {
+        pauseRequested = true
+    }
+
+    /** 用户点「继续」：从暂停点恢复。 */
+    fun resumeRun() {
+        pauseRequested = false
+        userResumed = true
     }
 
     fun markCaptureReady() {
@@ -360,6 +421,7 @@ class AgentEngine(
     private object CaptureCoordinatorCodes {
         const val NOT_READY = 42
         const val CONSENT_DENIED = 44
+        const val REVOKED = 45
     }
 
     private object ActionParserKey {

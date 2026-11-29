@@ -1,4 +1,14 @@
 <resources>
+    <!-- 悬浮窗面板底色 / 终止按钮 -->
     <color name="overlay_bg">#DD15161C</color>
     <color name="overlay_stop">#E5484D</color>
+
+    <!-- 悬浮窗文字色（可在悬浮窗设置里被自定义色覆盖） -->
+    <color name="overlay_text_primary">#FFFFFFFF</color>
+    <color name="overlay_text_secondary">#FFB8C4D0</color>
+    <color name="overlay_text_hint">#99FFFFFF</color>
+    <color name="overlay_input_bg">#22FFFFFF</color>
+
+    <!-- 主界面浅色背景，避免浅色模式启动瞬间黑底 -->
+    <color name="light_bg">#FFF7F9FC</color>
 </resources>

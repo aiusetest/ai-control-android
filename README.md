@@ -18,9 +18,12 @@
 | 中断 | 前台悬浮窗按钮 + 通知栏"停止" + 音量键三连击（三通道任一立即 `CANCELLED`） |
 | 模型 | OpenAI 兼容 `/v1/chat/completions`（DeepSeek/通义/Kimi/OpenAI/自建网关均可），支持 tools 与 JSON 两种模式 |
 | 坐标 | 全链路统一"图像空间"，客户端 `÷scale` 还原设备坐标（**铁律，见 02 §5.6**） |
-| 代码状态 | 可编译、单测通过（59 个 JVM 用例）、debug APK 已出包（minSdk 29） |
+| 指令输入 | 主界面「任务指令」输入框 + 悬浮窗输入框（两边共享同一目标）；留空则由模型自行判断当前界面的主要任务 |
+| 界面配色 | 文字色四档：跟随系统 / 强制浅色 / 强制深色 / 自定义 `#RRGGBB`；主界面与悬浮窗同时生效 |
+| 人工确认 | 命中黑名单/高危词或模型 `ask_user` 时，主界面弹窗 + 悬浮窗内联「确认继续 / 放弃任务」 |
+| 代码状态 | 可编译、单测通过（68 个 JVM 用例）、debug APK 已出包（minSdk 29） |
 
-**可直接下载的 APK**：[Releases · v0.1.0](https://github.com/aiusetest/ai-control-android/releases/latest) 下的 `ai-control-v0.1.0-debug.apk`（debug 签名，74 MB，含 ML Kit 中文模型；安装时允许"未知来源"）。
+**可直接下载的 APK**：[Releases · latest](https://github.com/aiusetest/ai-control-android/releases/latest) 下的 `ai-control-v0.1.1-debug.apk`（debug 签名，约 74 MB，含 ML Kit 中文模型；安装时允许"未知来源"）。
 
 ---
 
@@ -45,7 +48,7 @@
 | `percept` | `ObservationBuilder` / `ObservationTypes` / `ObservationText` / `OcrRecognizer` | 节点树+截图+OCR 融合成 Observation，转模型文本 |
 | `llm` | `ModelClient` / `ProtocolParser` / `PromptBuilder` / `LlmTypes` | OpenAI 兼容网关、三层解析、系统提示词、计费 |
 | `action` | `ActionExecutor` / `ActionEnvelope` | 15 种动作执行、错误码、坐标还原 |
-| `agent` | `AgentEngine` / `AgentModels` | 主循环状态机、预算、LoopGuard、急停 |
+| `agent` | `AgentEngine` / `AgentModels` / `GoalPolicy` / `AgentEvents` | 主循环状态机、预算、LoopGuard、急停、任务归一化 |
 | `overlay` | `OverlayService` | 悬浮窗（胶囊+日志+开始/暂停/停止）、前台通知 |
 | `ui` | `MainActivity` | 设置、权限引导、启动入口 |
 | `data` | `AppGraph` | 进程内单例依赖装配 |
@@ -63,6 +66,8 @@
 | M3 | 动作执行器 + 模型网关 + 主循环闭环 | ✅ 已完成（代码就绪，**真机联调未做**） |
 | M4 | 日志面板、Trace、错误处理 | 🟡 部分（Trace 与日志已就绪，面板是悬浮窗文本日志） |
 | M5 | 安全策略、黑名单、回归集、多机型验收 | ⬜ 未开始 |
+
+> **v0.1.1 新增**：任务指令输入框（主界面 + 悬浮窗共享）、界面文字配色（四档 + 自定义色）、暂停/继续语义、人工确认闭环（弹窗与悬浮窗双入口）、已修 10 项实现缺陷。
 
 > **代码已完成到"能装上的 APK"，但尚未在真机上跑通闭环。**下一步：见 04 §2 的 M5 与 T31–T38（真机联调清单），四项必须实测——① Android 10 录屏授权与旋转；② 节点树/截图坐标一致性；③ 三种模型响应模式；④ 急停三通道。
 

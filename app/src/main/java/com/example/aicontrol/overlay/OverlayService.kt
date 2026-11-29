@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -25,13 +26,17 @@ import com.example.aicontrol.R
 import com.example.aicontrol.a11y.A11yService
 import com.example.aicontrol.agent.AgentListener
 import com.example.aicontrol.agent.RunState
+import com.example.aicontrol.agent.StopReason
+import com.example.aicontrol.capture.CaptureCoordinator
 import com.example.aicontrol.core.Logger
 import com.example.aicontrol.data.AppGraph
+import com.example.aicontrol.data.Settings
 import com.example.aicontrol.ui.MainActivity
+import com.example.aicontrol.ui.theme.TextMode
 
 /**
  * 悬浮窗：全程可见的急停入口（docs/02 §8、§1.3）。
- * - 无障碍服务运行时使用 TYPE_ACCESSIBILITY_OVERLAY（HTTP 30+，无需弹窗权限）
+ * - 无障碍服务运行时使用 TYPE_ACCESSIBILITY_OVERLAY（API 30+，无需弹窗权限）
  * - API 29 回落 TYPE_APPLICATION_OVERLAY + SYSTEM_ALERT_WINDOW
  */
 class OverlayService : Service(), AgentListener {
@@ -39,10 +44,14 @@ class OverlayService : Service(), AgentListener {
     companion object {
         const val CHANNEL_ID = "ai_control_overlay"
         const val NOTIF_ID = 4301
+        /** 设置页改完文字颜色后调用，让悬浮窗同步刷新。 */
+        const val ACTION_REFRESH_THEME = "com.example.aicontrol.overlay.REFRESH_THEME"
+        private const val ACTION_STOP = "stop"
         private const val TAG = "overlay"
         private const val PREFS = "overlay_pos"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
+        private const val MAX_LOG_LINES = 8
 
         fun canDraw(context: Context): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -65,18 +74,28 @@ class OverlayService : Service(), AgentListener {
         fun stop(context: Context) {
             context.stopService(Intent(context, OverlayService::class.java))
         }
+
+        /** 主界面保存配色后刷新悬浮窗文字色。 */
+        fun refreshTheme(context: Context) {
+            runCatching {
+                context.startService(
+                    Intent(context, OverlayService::class.java).setAction(ACTION_REFRESH_THEME)
+                )
+            }
+        }
     }
 
     private var windowManager: WindowManager? = null
     private var root: View? = null
     private var expanded = false
-    private var pauseRequested = false
     private var lastState: RunState = RunState.IDLE
 
     private var tvStatus: TextView? = null
     private var tvLog: TextView? = null
+    private var tvGoalHint: TextView? = null
     private var dot: View? = null
     private var panel: LinearLayout? = null
+    private var panelAsk: LinearLayout? = null
     private var btnStart: Button? = null
     private var btnStop: Button? = null
     private var btnPause: Button? = null
@@ -96,9 +115,13 @@ class OverlayService : Service(), AgentListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop") {
-            AppGraph.stopRun()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                AppGraph.stopRun()
+                return START_NOT_STICKY
+            }
+
+            ACTION_REFRESH_THEME -> applyColors()
         }
         return START_STICKY
     }
@@ -126,7 +149,7 @@ class OverlayService : Service(), AgentListener {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), flags)
-        val stopIntent = Intent(this, OverlayService::class.java).setAction("stop")
+        val stopIntent = Intent(this, OverlayService::class.java).setAction(ACTION_STOP)
         val stop = PendingIntent.getService(this, 2, stopIntent, flags)
         val builder =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
@@ -206,8 +229,13 @@ class OverlayService : Service(), AgentListener {
         dot = view.findViewById(R.id.dotState)
         tvStatus = view.findViewById(R.id.tvStatus)
         tvLog = view.findViewById(R.id.tvLog)
+        tvGoalHint = view.findViewById(R.id.tvGoalHint)
         panel = view.findViewById(R.id.panelExpanded)
-        etGoal = view.findViewById(R.id.etGoal)
+        panelAsk = view.findViewById(R.id.panelAsk)
+        etGoal = view.findViewById(R.id.etGoal)?.apply {
+            // 主界面输入过的指令在这里回填，两边共享同一目标。
+            if (text.isNullOrBlank() && AppGraph.lastGoal.isNotBlank()) setText(AppGraph.lastGoal)
+        }
         btnStart = view.findViewById<Button>(R.id.btnStart)?.apply {
             setOnClickListener { startTask() }
         }
@@ -219,13 +247,52 @@ class OverlayService : Service(), AgentListener {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         btnPause = view.findViewById<Button>(R.id.btnPause)?.apply {
-            setOnClickListener {
-                pauseRequested = !pauseRequested
-                text = if (pauseRequested) "继续" else "暂停"
-                if (pauseRequested) AppGraph.engine.requestStop() else setExpanded(true, lp)
-            }
+            setOnClickListener { togglePause() }
         }
+        view.findViewById<Button>(R.id.btnConfirm)?.setOnClickListener {
+            hideAskRow()
+            AppGraph.resumeFromUser()
+        }
+        view.findViewById<Button>(R.id.btnAbandon)?.setOnClickListener {
+            hideAskRow()
+            AppGraph.stopRun()
+        }
+        applyColors()
         updateUi(RunState.IDLE, 0, "待机")
+    }
+
+    /**
+     * 按设置把文字色刷到所有控件上。
+     * 深色悬浮窗默认用白色文字；自定义模式用用户指定的主色。
+     */
+    private fun applyColors() {
+        val settings: Settings = runCatching { AppGraph.settings() }.getOrDefault(Settings())
+        val primary = if (TextMode.parse(settings.textMode) == TextMode.CUSTOM) {
+            settings.customTextColor.toInt()
+        } else {
+            getColor(R.color.overlay_text_primary)
+        }
+        val secondary = if (TextMode.parse(settings.textMode) == TextMode.CUSTOM) {
+            // 副文字色：主色 60% 不透明
+            (settings.customTextColor and 0x00FFFFFFL or 0x99000000L).toInt()
+        } else {
+            getColor(R.color.overlay_text_secondary)
+        }
+        tvStatus?.setTextColor(primary)
+        etGoal?.setTextColor(primary)
+        tvLog?.setTextColor(secondary)
+        tvGoalHint?.setTextColor(secondary)
+        listOf(
+            R.id.btnStart to primary,
+            R.id.btnStop to primary,
+            R.id.btnPause to primary,
+            R.id.btnSettings to primary,
+            R.id.btnClose to primary,
+            R.id.btnConfirm to primary,
+            R.id.btnAbandon to primary
+        ).forEach { (id, color) ->
+            (root?.findViewById<View>(id) as? TextView)?.setTextColor(color)
+        }
     }
 
     private fun bindGestures(view: View, lp: WindowManager.LayoutParams) {
@@ -301,12 +368,32 @@ class OverlayService : Service(), AgentListener {
             updateUi(RunState.IDLE, 0, "请先在系统设置开启无障碍")
             return
         }
-        if (com.example.aicontrol.capture.CaptureCoordinator.needsConsent && !com.example.aicontrol.capture.CaptureCoordinator.hasSource()) {
+        if (CaptureCoordinator.needsConsent && !CaptureCoordinator.hasSource()) {
             updateUi(RunState.WAITING_CAPTURE, 0, "请先授权屏幕捕获")
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
+        // 目标交给 AppGraph 统一归一化，并记录 lastGoal 供主界面回显
         AppGraph.startRun(goal)
+    }
+
+    /** 暂停 / 继续：按当前状态决定语义，不再把「暂停」当成终止。 */
+    private fun togglePause() {
+        when (lastState) {
+            RunState.PAUSED -> AppGraph.resumeRun()
+            RunState.RUNNING, RunState.PREPARING, RunState.WAITING_CAPTURE, RunState.WAITING_USER ->
+                AppGraph.requestPause()
+            else -> Unit
+        }
+    }
+
+    /** 日志只保留最后 N 行，避免一次性清空。 */
+    private fun appendLog(line: String) {
+        val view = tvLog ?: return
+        val merged = (view.text?.toString().orEmpty() + "\n" + line).trim()
+        val kept = merged.lines().takeLast(MAX_LOG_LINES).joinToString("\n")
+        view.text = kept
+        view.scrollTo(0, view.layout?.height ?: 0)
     }
 
     // ---------- AgentListener ----------
@@ -326,7 +413,7 @@ class OverlayService : Service(), AgentListener {
             RunState.DONE -> 0xFF78909C.toInt()
             else -> 0xFF4CAF50.toInt()
         }
-        dot?.backgroundTintList = android.content.res.ColorStateList.valueOf(dotColor)
+        dot?.backgroundTintList = ColorStateList.valueOf(dotColor)
         val label = when (state) {
             RunState.IDLE -> "待机"
             RunState.PREPARING -> "准备"
@@ -338,15 +425,47 @@ class OverlayService : Service(), AgentListener {
             RunState.DONE -> "已结束"
         }
         tvStatus?.text = "$label $detail".trim()
-        tvLog?.append("#$step $label $detail\n")
-        if (tvLog?.lineCount ?: 0 > 8) tvLog?.text = ""
+        appendLog("#$step $label $detail")
+        syncPauseButton(state)
+    }
+
+    private fun syncPauseButton(state: RunState) {
+        val btn = btnPause ?: return
+        when (state) {
+            RunState.RUNNING, RunState.PREPARING, RunState.WAITING_CAPTURE, RunState.WAITING_USER -> {
+                btn.visibility = View.VISIBLE
+                btn.text = "暂停"
+            }
+
+            RunState.PAUSED -> {
+                btn.visibility = View.VISIBLE
+                btn.text = "继续"
+            }
+
+            else -> btn.visibility = View.GONE
+        }
     }
 
     override fun onStep(step: Int, actionKey: String, ok: Boolean, detail: String) {
-        tvLog?.append("  [$step] " + actionKey + " " + (if (ok) "ok" else "fail " + detail.take(40)) + "\n")
+        appendLog("  [$step] $actionKey " + (if (ok) "ok" else "fail " + detail.take(40)))
     }
 
-    override fun onStop(reason: com.example.aicontrol.agent.StopReason, summary: String) {
-        tvLog?.append(">> end " + reason.name + " " + summary + "\n")
+    override fun onStop(reason: StopReason, summary: String) {
+        appendLog(">> end ${reason.name} $summary")
     }
+
+    override fun onAskUser(question: String) {
+        setExpanded(true, currentLp() ?: return)
+        tvGoalHint?.text = "需要你确认：$question"
+        panelAsk?.visibility = View.VISIBLE
+        appendLog("?? $question")
+    }
+
+    private fun hideAskRow() {
+        panelAsk?.visibility = View.GONE
+        tvGoalHint?.text = "任务目标（可选）"
+    }
+
+    private fun currentLp(): WindowManager.LayoutParams? =
+        (root?.layoutParams as? WindowManager.LayoutParams)
 }

@@ -72,11 +72,13 @@ class Budget(
 class LoopGuard(private val limit: Int = 3) {
     private var lastActionKey: String? = null
     private var lastFingerprint: String? = null
+    private var lastErrorCode: Int = 0
     private var hits = 0
 
     fun reset() {
         lastActionKey = null
         lastFingerprint = null
+        lastErrorCode = 0
         hits = 0
     }
 
@@ -85,10 +87,13 @@ class LoopGuard(private val limit: Int = 3) {
      *  @param errorCode 动作错误码，0 表示无错误
      *  @return true 表示进入循环，应中止 */
     fun observe(actionKey: String, fingerprint: String, errorCode: Int): Boolean {
-        val same = actionKey == lastActionKey && fingerprint == lastFingerprint
+        val same = actionKey == lastActionKey &&
+            fingerprint == lastFingerprint &&
+            errorCode == lastErrorCode
         hits = if (same) hits + 1 else 1
         lastActionKey = actionKey
         lastFingerprint = fingerprint
+        lastErrorCode = errorCode
         return hits >= limit
     }
 }

@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.example.aicontrol.data
 
 import android.content.Context
@@ -8,6 +10,8 @@ import kotlinx.coroutines.launch
 import com.example.aicontrol.action.ActionExecutor
 import com.example.aicontrol.agent.AgentEngine
 import com.example.aicontrol.agent.AgentListener
+import com.example.aicontrol.agent.GoalPolicy
+import com.example.aicontrol.agent.RunState
 import com.example.aicontrol.capture.CaptureHub
 import com.example.aicontrol.core.Logger
 import com.example.aicontrol.core.Trace
@@ -46,10 +50,15 @@ object AppGraph {
     lateinit var executor: ActionExecutor
         private set
 
+    /** 最近一次任务指令，供主界面与悬浮窗互相回填。 */
+    @Volatile
+    var lastGoal: String = ""
+        private set
+
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<AgentListener>()
 
     private val engineListener = object : AgentListener {
-        override fun onState(state: com.example.aicontrol.agent.RunState, step: Int, detail: String) {
+        override fun onState(state: RunState, step: Int, detail: String) {
             listeners.forEach { runCatching { it.onState(state, step, detail) } }
         }
 
@@ -62,8 +71,12 @@ object AppGraph {
         }
     }
 
-    /** 串行协程 Domain：与运行时绑定，一次只跑一个任务。 */
-    private val engineDomain = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * 串行协程 Domain：与运行时绑定，一次只跑一个任务。
+     * 用 limitedParallelism(1) 保证 Observe→Think→Act 不交叠（docs/02 §11.2）。
+     */
+    private val engineDomain =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
 
     val engine: AgentEngine by lazy {
         AgentEngine(
@@ -115,15 +128,18 @@ object AppGraph {
 
     fun settings(): Settings = settingsStore.load()
 
-    /** 启动任务；已运行则忽略。goal 为空时用默认任务描述。 */
+    fun engineState(): RunState = if (::observationBuilder.isInitialized) engine.state else RunState.IDLE
+
+    /** 启动任务；已运行则忽略。goal 为空时回落为通用任务描述。 */
     fun startRun(goal: String, constraints: List<String> = emptyList()) {
         if (::observationBuilder.isInitialized.not()) return
-        if (engine.state == com.example.aicontrol.agent.RunState.RUNNING ||
-            engine.state == com.example.aicontrol.agent.RunState.PREPARING ||
-            engine.state == com.example.aicontrol.agent.RunState.WAITING_CAPTURE
+        val state = engine.state
+        if (state == RunState.RUNNING || state == RunState.PREPARING ||
+            state == RunState.WAITING_CAPTURE || state == RunState.PAUSED
         ) return
-        val finalGoal = goal.ifBlank { "完成当前界面上的主要任务" }
-        engineDomain.launch(Dispatchers.Default) {
+        val finalGoal = GoalPolicy.normalize(goal)
+        lastGoal = finalGoal
+        engineDomain.launch {
             Logger.i(TAG, "start run goal=$finalGoal")
             engine.run(finalGoal, constraints)
         }
@@ -131,5 +147,17 @@ object AppGraph {
 
     fun stopRun() {
         engine.requestStop()
+    }
+
+    fun requestPause() {
+        if (::observationBuilder.isInitialized) engine.requestPause()
+    }
+
+    fun resumeRun() {
+        if (::observationBuilder.isInitialized) engine.resumeRun()
+    }
+
+    fun resumeFromUser() {
+        if (::observationBuilder.isInitialized) engine.resumeFromUser()
     }
 }

@@ -210,11 +210,13 @@ class A11yService : AccessibilityService() {
 
         fun tapNode(node: AccessibilityNodeInfo, delayMs: Long): Boolean {
             val ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            if (!ok && node.isClickable.not()) {
+            // performAction 失败时一律退回坐标点击：不可点击的容器节点是常态，
+            // 可点击但与真实 App 不兼容的节点也需要兜底。
+            if (!ok) {
                 val r = Rect().apply { node.getBoundsInScreen(this) }
                 return tapAt(r.centerX(), r.centerY(), delayMs)
             }
-            return ok
+            return true
         }
 
         fun longPressNode(node: AccessibilityNodeInfo, delayMs: Long): Boolean {
@@ -300,17 +302,21 @@ class A11yService : AccessibilityService() {
             val checkable = n.isCheckable
             val focusable = runCatching { n.isFocusable }.getOrDefault(false)
             val enabled = n.isEnabled
-            if (!clickable && !longClickable && !scrollable && !editable && !checkable && !focusable) return null
+            val text = runCatching { n.text?.toString() }.getOrNull()?.take(MAX_TEXT)
+            val desc = runCatching { n.contentDescription?.toString() }.getOrNull()?.take(MAX_TEXT)
+            // 纯文本节点也入表：模型需要读到「这是支付页」这类说明文字，
+            // 否则只能看到可点击控件，无法判断当前界面在做什么。
+            if (!clickable && !longClickable && !scrollable && !editable && !checkable && !focusable &&
+                text.isNullOrBlank() && desc.isNullOrBlank()
+            ) return null
             val password = runCatching { n.isPassword }.getOrDefault(false)
-            val text = runCatching { n.text?.toString() }.getOrNull()
-            val desc = runCatching { n.contentDescription?.toString() }.getOrNull()
             val vid = runCatching { n.viewIdResourceName }.getOrNull()
             val r = android.graphics.Rect()
             runCatching { n.getBoundsInScreen(r) }
             return ElementEntry(
                 id = id,
-                text = text?.take(MAX_TEXT),
-                desc = desc?.take(MAX_TEXT),
+                text = text,
+                desc = desc,
                 cls = cls,
                 vid = vid,
                 left = r.left, top = r.top, right = r.right, bottom = r.bottom,

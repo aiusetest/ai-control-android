@@ -49,6 +49,19 @@ class MediaProjectionSource(
 
     init {
         build()
+        // 旋转/分辨率变化必须重建虚拟屏：MediaProjection 不会自动跟随。
+        runCatching { displayManager.registerDisplayListener(displayListener, handler) }
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+                Logger.i(TAG, "display changed -> rebuild")
+                rebuild()
+            }
+        }
     }
 
     private fun build() {
@@ -109,6 +122,7 @@ class MediaProjectionSource(
     }
 
     override fun release() {
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
         handler.post { releaseInternal() }
         thread.quitSafely()
     }

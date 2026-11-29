@@ -80,14 +80,17 @@ class ObservationBuilder(
         val raw = (capture as CaptureOutcome.Success).bitmap
         val s = settings()
         val scaled = ImageUtils.downscale(raw, s.imageMaxSide)
+        // 尺寸必须在任何 recycle 之前取好：recycle 后读 width/height 依赖实现细节。
+        val imgW = scaled.width
+        val imgH = scaled.height
         if (scaled !== raw) runCatching { raw.recycle() }
 
-        val scale = ObservationMath.scale(walk.screenW, walk.screenH, scaled.width, scaled.height)
+        val scale = ObservationMath.scale(walk.screenW, walk.screenH, imgW, imgH)
         hub.scale = scale
         hub.deviceWidth = walk.screenW
         hub.deviceHeight = walk.screenH
-        hub.imageWidth = scaled.width
-        hub.imageHeight = scaled.height
+        hub.imageWidth = imgW
+        hub.imageHeight = imgH
 
         val elements = mapElements(walk.elements, scale)
         val ocrLines = if (s.clientSideOcr) {
@@ -97,10 +100,11 @@ class ObservationBuilder(
         val merged = mergeOcrIntoElements(elements, ocrLines)
 
         val b64 = ImageUtils.encodeJpegBase64(scaled, 80)
-        runCatching { if (scaled !== raw) scaled.recycle() }
+        // 编码完统一回收：scaled 可能等于 raw，两种情况都要释放。
+        runCatching { scaled.recycle() }
         val images = ArrayList<ObservationImage>()
         if (b64 != null) {
-            images.add(ObservationImage(scaled.width, scaled.height, b64))
+            images.add(ObservationImage(imgW, imgH, b64))
         } else {
             Logger.w(TAG, "JPEG 编码失败，仅送节点树")
         }
@@ -113,7 +117,7 @@ class ObservationBuilder(
             screen = ObservationScreen(
                 pkg = walk.pkg,
                 title = A11yService.windowTitle(),
-                size = ScreenSize(scaled.width, scaled.height),
+                size = ScreenSize(imgW, imgH),
                 scale = scale,
                 secure = false,
                 captureSource = hub.kind,
