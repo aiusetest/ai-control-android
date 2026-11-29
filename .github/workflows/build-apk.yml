@@ -71,9 +71,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           TAG="${GITHUB_REF_NAME:-${{ inputs.tag }}}"
           APK=$(ls app/build/outputs/apk/debug/*.apk | head -n1)
-          if [ -n "$APK" ]; then
+          if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
-            gh release view "$TAG" --json url,assets
+          else
+            gh release create "$TAG" "$APK" --title "AI 控屏 $TAG" --notes "debug APK（minSdk 29 / targetSdk 35）"
           fi
+          gh release view "$TAG" --json url,assets
