@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">AI 控屏</string>
+    <string name="a11y_label">AI 控屏读屏服务</string>
+    <string name="a11y_summary">读取屏幕内容、执行点击与输入</string>
+    <string name="a11y_description">本服务读取当前屏幕的控件文本与截图，交由你自己配置的模型 API 决策，并代为执行点击、滑动与输入。可随时通过悬浮窗或通知一键停止。</string>
+</resources>
